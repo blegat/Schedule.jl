@@ -1,5 +1,5 @@
 module Schedule
 
-greet() = print("Hello World!")
+include("solve.jl")
 
 end # module Schedule

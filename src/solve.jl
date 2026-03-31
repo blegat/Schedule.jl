@@ -1,7 +1,19 @@
 using JuMP, HiGHS, JSON
 
 function solve_tfe_schedule(input_file::String, output_file::String)
-    data = JSON.parsefile(input_file)
+    data = JSON.parsefile(input_file; dicttype=Dict{String,Any})
+    result = solve_tfe_schedule(data)
+    open(output_file, "w") do io
+        JSON.print(io, result, 2)
+    end
+    println("Solution written to $output_file")
+    println("Status: $(result["status"])")
+    println("Objective: $(result["objective"])")
+    println("Scheduled $(length(result["schedule"])) TFEs")
+    return result
+end
+
+function solve_tfe_schedule(data::Dict)
 
     num_days = data["sessionDays"]::Int
     num_rooms = data["sessionRooms"]::Int
@@ -139,8 +151,7 @@ function solve_tfe_schedule(input_file::String, output_file::String)
         if length(tfe_indices) > 1
             for s in 1:num_slots
                 # At most one room can have TFEs involving this jury member at slot s
-                @variable(model, [1:num_rooms], Bin, base_name = "y_$(email)_$(s)")
-                y_vars = model[Symbol("y_$(email)_$(s)")]
+                y_vars = @variable(model, [1:num_rooms], Bin)
                 @constraint(model, sum(y_vars[r] for r in 1:num_rooms) <= 1)
                 for r in 1:num_rooms
                     # If any TFE with this jury member is in (s,r), y must be 1
@@ -166,8 +177,7 @@ function solve_tfe_schedule(input_file::String, output_file::String)
                     for b in (a+1):length(tfe_indices)
                         i, j = tfe_indices[a], tfe_indices[b]
                         # Linearize: introduce z = x[i,s,r] * x[j,s,r]
-                        z = @variable(model, binary = true,
-                            base_name = "z_$(email)_$(i)_$(j)_$(s)_$(r)")
+                        z = @variable(model, binary = true)
                         @constraint(model, z <= x[i, s, r])
                         @constraint(model, z <= x[j, s, r])
                         @constraint(model, z >= x[i, s, r] + x[j, s, r] - 1)
@@ -188,13 +198,10 @@ function solve_tfe_schedule(input_file::String, output_file::String)
                 for a in 1:length(comm_tfes)
                     for b in (a+1):length(comm_tfes)
                         i, j = comm_tfes[a], comm_tfes[b]
-                        z = @variable(model, binary = true,
-                            base_name = "comm_$(comm)_$(i)_$(j)_$(r)")
+                        z = @variable(model, binary = true)
                         # z = 1 if both i and j are in room r (any slot)
-                        ri = @variable(model, binary = true,
-                            base_name = "ri_$(comm)_$(i)_$(r)")
-                        rj = @variable(model, binary = true,
-                            base_name = "rj_$(comm)_$(j)_$(r)")
+                        ri = @variable(model, binary = true)
+                        rj = @variable(model, binary = true)
                         @constraint(model, ri == sum(x[i, s, r] for s in 1:num_slots))
                         @constraint(model, rj == sum(x[j, s, r] for s in 1:num_slots))
                         @constraint(model, z <= ri)
@@ -234,30 +241,9 @@ function solve_tfe_schedule(input_file::String, output_file::String)
         end
     end
 
-    result = Dict(
+    return Dict(
         "status" => string(termination_status(model)),
         "objective" => objective_value(model),
         "schedule" => schedule,
     )
-
-    open(output_file, "w") do io
-        JSON.print(io, result, 2)
-    end
-
-    println("Solution written to $output_file")
-    println("Status: $(termination_status(model))")
-    println("Objective: $(objective_value(model))")
-    println("Scheduled $(length(schedule)) TFEs")
-
-    return result
-end
-
-if abspath(PROGRAM_FILE) == @__FILE__
-    if length(ARGS) < 1
-        println("Usage: julia solve.jl <input.json> [output.json]")
-        exit(1)
-    end
-    input_file = ARGS[1]
-    output_file = length(ARGS) >= 2 ? ARGS[2] : "solution.json"
-    solve_tfe_schedule(input_file, output_file)
 end
