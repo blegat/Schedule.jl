@@ -1,0 +1,4 @@
+name = "Schedule"
+uuid = "5e9de40b-e490-475e-be97-30911fc59fb2"
+version = "0.1.0"
+authors = ["Benoît Legat <benoit.legat@gmail.com>"]
